@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+release-assets/
+
+# Virtual environments
+.venv/
+venv/
+
+# Tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# PyInstaller
+*.spec.bak
+
+# Sample data & generated PDF outputs
+sample_data/
+*_painted_edges.pdf
+
+# OS files
+.DS_Store
+Thumbs.db
