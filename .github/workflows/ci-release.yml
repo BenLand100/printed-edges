@@ -62,6 +62,12 @@ jobs:
       - name: Build standalone PrintedEdges.exe
         run: pyinstaller --clean --noconfirm printed_edges.spec
 
+      - name: Report Windows .exe size
+        shell: pwsh
+        run: |
+          $f = Get-Item dist/PrintedEdges.exe
+          Write-Host ("PrintedEdges.exe size: {0:N2} MB" -f ($f.Length / 1MB))
+
       - name: Upload Windows .exe artifact
         uses: actions/upload-artifact@v4
         with:
