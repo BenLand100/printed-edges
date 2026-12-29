@@ -131,6 +131,7 @@ class PagePreviewWidget(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
+        self.setMinimumWidth(180)
         self._total_pages: int = 0
 
         layout = QVBoxLayout(self)
