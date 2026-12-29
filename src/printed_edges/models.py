@@ -63,6 +63,7 @@ class EdgeImageConfig:
 @dataclass
 class BleedConfig:
     pdf_has_bleed: bool = True
+    add_bleed: bool = True
     top_pt: float = 9.0  # 0.125 in
     bottom_pt: float = 9.0  # 0.125 in
     outer_pt: float = 9.0  # 0.125 in

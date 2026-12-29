@@ -123,3 +123,43 @@ def test_add_bleed_mode_expands_pages(tmp_path: Path) -> None:
     assert abs(int(arr[160, -4, 0]) - 200) <= 5
     assert abs(int(arr[160, -4, 1]) - 100) <= 5
     assert abs(int(arr[160, -4, 2]) - 50) <= 5
+
+
+def test_no_bleed_inward_only_keeps_page_size(tmp_path: Path) -> None:
+    pdf_in = tmp_path / "nobleed_inward.pdf"
+    _make_sample_pdf(pdf_in, pages=2, w=200.0, h=300.0)
+    wrap_img = tmp_path / "wrap.png"
+    _make_solid_image(wrap_img, (200, 100, 50))
+
+    cfg = BookConfig(
+        pdf_path=str(pdf_in),
+        total_pages=2,
+        page_width_pt=200.0,
+        page_height_pt=300.0,
+        book_thickness_pt=18.0,
+        bleed=BleedConfig(
+            pdf_has_bleed=False,
+            add_bleed=False,
+            top_pt=10.0,
+            bottom_pt=10.0,
+            outer_pt=12.0,
+            inner_pt=5.0,
+            inward_depth_pt=8.0,
+        ),
+        artwork_mode=ArtworkMode.SINGLE_WRAPAROUND,
+        wraparound=EdgeImageConfig(path=str(wrap_img)),
+    )
+    textures = build_edge_textures(cfg, dpi=72)
+    with fitz.open(str(pdf_in)) as src_doc:
+        arr, boxes = render_page_preview(src_doc, 0, cfg, textures, dpi=72)
+    assert boxes.output_w_pt == 200.0
+    assert boxes.output_h_pt == 300.0
+    assert arr.shape[1] == 200
+    assert arr.shape[0] == 300
+    # Inside right edge (within inward_depth_pt=8) should be painted
+    assert abs(int(arr[150, -4, 0]) - 200) <= 5
+    assert abs(int(arr[150, -4, 1]) - 100) <= 5
+    assert abs(int(arr[150, -4, 2]) - 50) <= 5
+    # Further inside (beyond 8pt) and left spine should remain white
+    assert arr[150, -20, :].min() > 240
+    assert arr[150, 4, :].min() > 240

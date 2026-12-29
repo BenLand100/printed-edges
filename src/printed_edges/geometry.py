@@ -133,7 +133,7 @@ def compute_page_boxes(
             trim_x1 = output_w - bleed.inner_pt
         trim_y0 = bleed.top_pt
         trim_y1 = output_h - bleed.bottom_pt
-    else:
+    elif bleed.add_bleed:
         output_w = input_w_pt + bleed.outer_pt + bleed.inner_pt
         output_h = input_h_pt + bleed.top_pt + bleed.bottom_pt
         if fore_edge_side == "right":
@@ -147,6 +147,15 @@ def compute_page_boxes(
         offset_y = bleed.top_pt
         trim_y0 = bleed.top_pt
         trim_y1 = bleed.top_pt + input_h_pt
+    else:
+        output_w = input_w_pt
+        output_h = input_h_pt
+        offset_x = 0.0
+        offset_y = 0.0
+        trim_x0 = 0.0
+        trim_x1 = output_w
+        trim_y0 = 0.0
+        trim_y1 = output_h
 
     # Guard against degenerate trim boxes
     trim_x0 = max(0.0, min(output_w, trim_x0))

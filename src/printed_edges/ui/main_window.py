@@ -74,29 +74,25 @@ class MainWindow(QMainWindow):
         self._refresh_timer.setInterval(60)
         self._refresh_timer.timeout.connect(self._refresh_all_previews)
 
-        # Layout: [ Controls | [ 3D Book Block | Page Preview ] ]
+        # Layout: [ Controls | 3D Book Block | Page Preview ]
         main_splitter = QSplitter(Qt.Orientation.Horizontal, self)
 
         self.controls = ControlsPanel(self)
         self.controls.pdf_selected.connect(self._load_pdf)
         self.controls.config_changed.connect(self._schedule_refresh)
         self.controls.export_requested.connect(self._start_export)
-        main_splitter.addWidget(self.controls)
 
-        preview_splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.book_preview = BookBlockPreviewWidget(self)
         self.page_preview = PagePreviewWidget(self)
         self.page_preview.page_changed.connect(self._refresh_page_preview)
 
-        preview_splitter.addWidget(self.book_preview)
-        preview_splitter.addWidget(self.page_preview)
-        preview_splitter.setStretchFactor(0, 1)
-        preview_splitter.setStretchFactor(1, 1)
-
-        main_splitter.addWidget(preview_splitter)
+        main_splitter.addWidget(self.controls)
+        main_splitter.addWidget(self.book_preview)
+        main_splitter.addWidget(self.page_preview)
         main_splitter.setStretchFactor(0, 0)
         main_splitter.setStretchFactor(1, 1)
-        main_splitter.setSizes([390, 890])
+        main_splitter.setStretchFactor(2, 1)
+        main_splitter.setSizes([390, 445, 445])
 
         self.setCentralWidget(main_splitter)
         self.statusBar().showMessage("Ready — open a book PDF and select edge artwork.")

@@ -42,7 +42,7 @@ class _BookBlockCanvas(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self.setMinimumSize(280, 280)
+        self.setMinimumSize(160, 160)
         self.setMouseTracking(False)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
 

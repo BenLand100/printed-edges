@@ -26,7 +26,7 @@ class _PageCanvas(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self.setMinimumSize(280, 280)
+        self.setMinimumSize(160, 160)
         self._image: Optional[QImage] = None
         self._boxes: Optional[PageBoxes] = None
         self._show_cut: bool = True

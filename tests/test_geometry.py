@@ -97,3 +97,38 @@ def test_page_boxes_add_bleed() -> None:
     assert verso.content_offset_x == pytest.approx(9.0)
     assert verso.trim_rect.x0 == pytest.approx(9.0)
     assert verso.trim_rect.x1 == pytest.approx(9.0 + trim_w)
+
+
+def test_page_boxes_no_bleed_inward_only() -> None:
+    bleed = BleedConfig(
+        pdf_has_bleed=False,
+        add_bleed=False,
+        top_pt=9.0,
+        bottom_pt=9.0,
+        outer_pt=9.0,
+        inner_pt=4.0,
+        inward_depth_pt=5.0,
+    )
+    w, h = 6.0 * PT_PER_INCH, 9.0 * PT_PER_INCH
+
+    recto = compute_page_boxes(w, h, bleed, "right")
+    assert recto.output_w_pt == pytest.approx(w)
+    assert recto.output_h_pt == pytest.approx(h)
+    assert recto.content_offset_x == pytest.approx(0.0)
+    assert recto.content_offset_y == pytest.approx(0.0)
+    assert recto.trim_rect.x0 == pytest.approx(0.0)
+    assert recto.trim_rect.y0 == pytest.approx(0.0)
+    assert recto.trim_rect.x1 == pytest.approx(w)
+    assert recto.trim_rect.y1 == pytest.approx(h)
+    assert recto.inward_rect.x0 == pytest.approx(0.0)
+    assert recto.inward_rect.x1 == pytest.approx(w - 5.0)
+    assert recto.inward_rect.y0 == pytest.approx(5.0)
+    assert recto.inward_rect.y1 == pytest.approx(h - 5.0)
+
+    verso = compute_page_boxes(w, h, bleed, "left")
+    assert verso.output_w_pt == pytest.approx(w)
+    assert verso.output_h_pt == pytest.approx(h)
+    assert verso.trim_rect.x0 == pytest.approx(0.0)
+    assert verso.trim_rect.x1 == pytest.approx(w)
+    assert verso.inward_rect.x0 == pytest.approx(5.0)
+    assert verso.inward_rect.x1 == pytest.approx(w)
