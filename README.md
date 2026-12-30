@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="src/printed_edges/assets/icon.png" alt="Printed Edges icon" width="128">
+</p>
+
 # Printed Edges
 
 A desktop app for adding image-based painted/sprayed-edge bleed borders to book interior PDFs. When your book is printed, bound, and trimmed, the **top**, **fore-edge**, and **bottom** edges display your wraparound or per-edge artwork.
