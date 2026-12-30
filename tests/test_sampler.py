@@ -7,8 +7,15 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from printed_edges.models import ArtworkMode, BookConfig, EdgeImageConfig, FitMode
+from printed_edges.models import (
+    ArtworkMode,
+    BookConfig,
+    CoverArtMode,
+    EdgeImageConfig,
+    FitMode,
+)
 from printed_edges.sampler import (
+    build_cover_textures,
     build_edge_textures,
     extract_page_strips,
     fit_and_sample_image,
@@ -76,3 +83,56 @@ def test_single_wraparound_corner_continuity(tmp_path: Path) -> None:
     # Verso top strip is exact horizontal mirror of recto top strip
     assert np.array_equal(v_top, r_top[::-1])
     assert np.array_equal(v_bot, r_bot[::-1])
+
+
+def test_cover_textures_none_wraparound_and_separate(tmp_path: Path) -> None:
+    # None mode returns empty CoverTextures
+    cfg_none = BookConfig(cover_art_mode=CoverArtMode.NONE)
+    tex_none = build_cover_textures(cfg_none, dpi=36)
+    assert not tex_none.has_any
+
+    # Wraparound mode: smooth horizontal gradient (Back -> Spine -> Front)
+    h, w = 100, 300
+    arr = np.zeros((h, w, 3), dtype=np.uint8)
+    arr[:, :, 0] = np.linspace(0, 255, w, dtype=np.uint8)[None, :]
+    wrap_path = tmp_path / "cover_wrap.png"
+    Image.fromarray(arr, mode="RGB").save(wrap_path)
+
+    cfg_wrap = BookConfig(
+        page_width_pt=441.0,
+        page_height_pt=666.0,
+        book_thickness_pt=72.0,
+        cover_art_mode=CoverArtMode.WRAPAROUND,
+        cover_wraparound=EdgeImageConfig(path=str(wrap_path), fit_mode=FitMode.STRETCH),
+    )
+    tex_wrap = build_cover_textures(cfg_wrap, dpi=36)
+    assert tex_wrap.front is not None
+    assert tex_wrap.spine is not None
+    assert tex_wrap.back is not None
+    # Back right edge meets spine left edge; spine right edge meets front left edge
+    assert np.allclose(tex_wrap.back[:, -1], tex_wrap.spine[:, 0], atol=5)
+    assert np.allclose(tex_wrap.spine[:, -1], tex_wrap.front[:, 0], atol=5)
+
+    # Separate mode: distinct solid colors for front, spine, back
+    for name, rgb in [
+        ("front.png", (255, 0, 0)),
+        ("spine.png", (0, 255, 0)),
+        ("back.png", (0, 0, 255)),
+    ]:
+        Image.fromarray(np.full((32, 32, 3), rgb, dtype=np.uint8), mode="RGB").save(
+            tmp_path / name
+        )
+
+    cfg_sep = BookConfig(
+        page_width_pt=441.0,
+        page_height_pt=666.0,
+        book_thickness_pt=72.0,
+        cover_art_mode=CoverArtMode.SEPARATE,
+        front_cover=EdgeImageConfig(path=str(tmp_path / "front.png")),
+        spine_cover=EdgeImageConfig(path=str(tmp_path / "spine.png")),
+        back_cover=EdgeImageConfig(path=str(tmp_path / "back.png")),
+    )
+    tex_sep = build_cover_textures(cfg_sep, dpi=36)
+    assert tex_sep.front is not None and tex_sep.front[:, :, 0].mean() > 240
+    assert tex_sep.spine is not None and tex_sep.spine[:, :, 1].mean() > 240
+    assert tex_sep.back is not None and tex_sep.back[:, :, 2].mean() > 240

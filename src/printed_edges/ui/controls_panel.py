@@ -36,6 +36,7 @@ from printed_edges.models import (
     BleedConfig,
     BlendMode,
     BookConfig,
+    CoverArtMode,
     EdgeImageConfig,
     FitMode,
     Unit,
@@ -337,6 +338,66 @@ class ControlsPanel(QScrollArea):
 
         root.addWidget(art_group)
 
+        # 3b. Cover Art (Optional, Display-Only) Group
+        cover_group = QGroupBox("3b. Cover Art (Optional)")
+        cover_layout = QVBoxLayout(cover_group)
+
+        cover_note = QLabel(
+            "Display-only for 3D preview & HD renders (not written to PDF)."
+        )
+        cover_note.setWordWrap(True)
+        cover_note.setStyleSheet("color: #8892a0; font-size: 11px;")
+        cover_layout.addWidget(cover_note)
+
+        cover_mode_row = QHBoxLayout()
+        self.cover_none_radio = QRadioButton("None")
+        self.cover_none_radio.setChecked(True)
+        self.cover_wrap_radio = QRadioButton("Wraparound")
+        self.cover_sep_radio = QRadioButton("Separate")
+        for rb in (
+            self.cover_none_radio,
+            self.cover_wrap_radio,
+            self.cover_sep_radio,
+        ):
+            rb.toggled.connect(self._on_cover_mode_changed)
+            cover_mode_row.addWidget(rb)
+        cover_layout.addLayout(cover_mode_row)
+
+        # Cover mode: Wraparound
+        self.cover_wrap_page = QWidget()
+        cw_layout = QVBoxLayout(self.cover_wrap_page)
+        cw_layout.setContentsMargins(0, 0, 0, 0)
+        cw_hint = QLabel(
+            "Single continuous cover ordered Back → Spine → Front."
+        )
+        cw_hint.setWordWrap(True)
+        cw_hint.setStyleSheet("color: #8892a0; font-size: 11px;")
+        cw_layout.addWidget(cw_hint)
+        self.cover_wrap_ctrl = EdgeImageControl("Wraparound Cover")
+        self.cover_wrap_ctrl.changed.connect(self._emit_changed)
+        cw_layout.addWidget(self.cover_wrap_ctrl)
+        self.cover_wrap_page.setVisible(False)
+        cover_layout.addWidget(self.cover_wrap_page)
+
+        # Cover mode: Separate (Front / Spine / Back)
+        self.cover_sep_page = QWidget()
+        cs_layout = QVBoxLayout(self.cover_sep_page)
+        cs_layout.setContentsMargins(0, 0, 0, 0)
+        self.front_cover_ctrl = EdgeImageControl("Front Cover")
+        self.spine_cover_ctrl = EdgeImageControl("Spine")
+        self.back_cover_ctrl = EdgeImageControl("Back Cover")
+        for ctrl in (
+            self.front_cover_ctrl,
+            self.spine_cover_ctrl,
+            self.back_cover_ctrl,
+        ):
+            ctrl.changed.connect(self._emit_changed)
+            cs_layout.addWidget(ctrl)
+        self.cover_sep_page.setVisible(False)
+        cover_layout.addWidget(self.cover_sep_page)
+
+        root.addWidget(cover_group)
+
         # 4. Export Group
         exp_group = QGroupBox("4. Export")
         exp_layout = QVBoxLayout(exp_group)
@@ -441,6 +502,11 @@ class ControlsPanel(QScrollArea):
         is_single = self.single_radio.isChecked()
         self.single_page.setVisible(is_single)
         self.three_page.setVisible(not is_single)
+        self._emit_changed()
+
+    def _on_cover_mode_changed(self) -> None:
+        self.cover_wrap_page.setVisible(self.cover_wrap_radio.isChecked())
+        self.cover_sep_page.setVisible(self.cover_sep_radio.isChecked())
         self._emit_changed()
 
     def _choose_pdf(self) -> None:
@@ -574,6 +640,19 @@ class ControlsPanel(QScrollArea):
             top_edge=self.top_ctrl.to_config(),
             fore_edge=self.fore_ctrl.to_config(),
             bottom_edge=self.bottom_ctrl.to_config(),
+            cover_art_mode=(
+                CoverArtMode.WRAPAROUND
+                if self.cover_wrap_radio.isChecked()
+                else (
+                    CoverArtMode.SEPARATE
+                    if self.cover_sep_radio.isChecked()
+                    else CoverArtMode.NONE
+                )
+            ),
+            cover_wraparound=self.cover_wrap_ctrl.to_config(),
+            front_cover=self.front_cover_ctrl.to_config(),
+            spine_cover=self.spine_cover_ctrl.to_config(),
+            back_cover=self.back_cover_ctrl.to_config(),
             blend_mode=self.blend_combo.currentData(),
             first_page_is_verso=self.verso_first_check.isChecked(),
             rtl_binding=self.rtl_check.isChecked(),

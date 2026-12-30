@@ -7,6 +7,7 @@ from typing import Optional
 
 import pymupdf as fitz
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFileDialog,
     QMainWindow,
@@ -23,7 +24,12 @@ from printed_edges.geometry import (
 )
 from printed_edges.models import BookConfig
 from printed_edges.pdf_processor import export_pdf, inspect_pdf, render_page_preview
-from printed_edges.sampler import EdgeTextures, build_edge_textures
+from printed_edges.sampler import (
+    CoverTextures,
+    EdgeTextures,
+    build_cover_textures,
+    build_edge_textures,
+)
 from printed_edges.ui.book_preview import BookBlockPreviewWidget
 from printed_edges.ui.controls_panel import ControlsPanel
 from printed_edges.ui.page_preview import PagePreviewWidget
@@ -83,6 +89,7 @@ class MainWindow(QMainWindow):
         self.controls.export_requested.connect(self._start_export)
 
         self.book_preview = BookBlockPreviewWidget(self)
+        self.book_preview.export_render_requested.connect(self._export_hd_render)
         self.page_preview = PagePreviewWidget(self)
         self.page_preview.page_changed.connect(self._refresh_page_preview)
 
@@ -130,6 +137,7 @@ class MainWindow(QMainWindow):
         config = self.controls.build_config()
         try:
             self._preview_textures = build_edge_textures(config, dpi=100)
+            cover_textures = build_cover_textures(config, dpi=100)
         except Exception as exc:  # noqa: BLE001
             self.statusBar().showMessage(f"Artwork error: {exc}")
             return
@@ -140,8 +148,57 @@ class MainWindow(QMainWindow):
             trim_h_pt=trim_h,
             thickness_pt=config.book_thickness_pt,
             textures=self._preview_textures,
+            cover_textures=cover_textures,
         )
         self._refresh_page_preview(self.page_preview.current_page_index())
+
+    def _export_hd_render(
+        self, width: int, height: int, background: Optional[QColor]
+    ) -> None:
+        config = self.controls.build_config()
+        if config.pdf_path:
+            base, _ = os.path.splitext(config.pdf_path)
+            suggested = f"{base}_render.png"
+        else:
+            suggested = "book_render.png"
+
+        out_path, _ = QFileDialog.getSaveFileName(
+            self, "Save HD 3D Render", suggested, "PNG Image (*.png)"
+        )
+        if not out_path:
+            return
+        if not out_path.lower().endswith(".png"):
+            out_path += ".png"
+
+        try:
+            edge_textures = build_edge_textures(config, dpi=300)
+            cover_textures = build_cover_textures(config, dpi=300)
+            trim_w, trim_h = compute_trim_size_pt(config)
+            img = self.book_preview.render_hd_image(
+                width=width,
+                height=height,
+                background=background,
+                trim_w_pt=trim_w,
+                trim_h_pt=trim_h,
+                thickness_pt=config.book_thickness_pt,
+                textures=edge_textures,
+                cover_textures=cover_textures,
+            )
+            if not img.save(out_path, "PNG"):
+                raise RuntimeError(f"Could not write PNG to {out_path}")
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "HD Render Export Failed", str(exc))
+            return
+
+        bg_str = "transparent" if background is None else background.name()
+        self.statusBar().showMessage(
+            f"Saved {width}×{height} ({bg_str}) render to {out_path}"
+        )
+        QMessageBox.information(
+            self,
+            "HD Render Exported",
+            f"Saved {width}×{height} ({bg_str} background) render to:\n{out_path}",
+        )
 
     def _refresh_page_preview(self, page_index_0: int) -> None:
         if self._src_doc is None or len(self._src_doc) == 0:

@@ -35,6 +35,12 @@ class ArtworkMode(Enum):
     THREE_EDGES = "three"
 
 
+class CoverArtMode(Enum):
+    NONE = "none"
+    WRAPAROUND = "wraparound"
+    SEPARATE = "separate"
+
+
 class BlendMode(Enum):
     MULTIPLY = "multiply"
     BEHIND = "behind"
@@ -85,6 +91,11 @@ class BookConfig:
     top_edge: EdgeImageConfig = field(default_factory=EdgeImageConfig)
     fore_edge: EdgeImageConfig = field(default_factory=EdgeImageConfig)
     bottom_edge: EdgeImageConfig = field(default_factory=EdgeImageConfig)
+    cover_art_mode: CoverArtMode = CoverArtMode.NONE
+    cover_wraparound: EdgeImageConfig = field(default_factory=EdgeImageConfig)
+    front_cover: EdgeImageConfig = field(default_factory=EdgeImageConfig)
+    spine_cover: EdgeImageConfig = field(default_factory=EdgeImageConfig)
+    back_cover: EdgeImageConfig = field(default_factory=EdgeImageConfig)
     blend_mode: BlendMode = BlendMode.MULTIPLY
     first_page_is_verso: bool = False
     rtl_binding: bool = False

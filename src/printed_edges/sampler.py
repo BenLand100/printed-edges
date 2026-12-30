@@ -9,7 +9,13 @@ import numpy as np
 from PIL import Image
 
 from printed_edges.geometry import compute_trim_size_pt, sheet_count
-from printed_edges.models import ArtworkMode, BookConfig, EdgeImageConfig, FitMode
+from printed_edges.models import (
+    ArtworkMode,
+    BookConfig,
+    CoverArtMode,
+    EdgeImageConfig,
+    FitMode,
+)
 
 
 @dataclass
@@ -31,6 +37,29 @@ class EdgeTextures:
     @property
     def has_any(self) -> bool:
         return self.top is not None or self.fore is not None or self.bottom is not None
+
+
+@dataclass
+class CoverTextures:
+    """Canonical RGB uint8 textures for display-only 3D book covers.
+
+    All textures are upright (row 0 = top, row H-1 = bottom):
+    - ``front``: shape (H_px, W_px, 3), col 0 = spine, col W-1 = fore-edge
+    - ``spine``: shape (H_px, T_px, 3), col 0 = back, col T-1 = front
+    - ``back``: shape (H_px, W_px, 3), col 0 = fore-edge, col W-1 = spine
+    """
+
+    front: Optional[np.ndarray] = None
+    spine: Optional[np.ndarray] = None
+    back: Optional[np.ndarray] = None
+
+    @property
+    def has_any(self) -> bool:
+        return (
+            self.front is not None
+            or self.spine is not None
+            or self.back is not None
+        )
 
 
 def load_oriented_image(cfg: EdgeImageConfig) -> Optional[Image.Image]:
@@ -233,6 +262,89 @@ def build_edge_textures(
         )
 
     return EdgeTextures(top=top_tex, fore=fore_tex, bottom=bottom_tex)
+
+
+def build_cover_textures(
+    config: BookConfig,
+    dpi: int = 150,
+) -> CoverTextures:
+    """Build display-only (front, spine, back) cover textures for ``config``."""
+    if config.cover_art_mode is CoverArtMode.NONE:
+        return CoverTextures()
+
+    trim_w_pt, trim_h_pt = compute_trim_size_pt(config)
+    thickness_pt = max(1.0, config.book_thickness_pt)
+
+    w_px = max(4, int(round((trim_w_pt / 72.0) * dpi)))
+    h_px = max(4, int(round((trim_h_pt / 72.0) * dpi)))
+    t_px = max(4, int(round((thickness_pt / 72.0) * dpi)))
+
+    if config.cover_art_mode is CoverArtMode.WRAPAROUND:
+        img = load_oriented_image(config.cover_wraparound)
+        if img is None:
+            return CoverTextures()
+        total_w_pt = trim_w_pt + thickness_pt + trim_w_pt
+        total_w_px = w_px + t_px + w_px
+        sampled = fit_and_sample_image(
+            img=img,
+            target_phys_w=total_w_pt,
+            target_phys_h=trim_h_pt,
+            out_px_w=total_w_px,
+            out_px_h=h_px,
+            fit_mode=config.cover_wraparound.fit_mode,
+            offset_x=config.cover_wraparound.offset_x,
+            offset_y=config.cover_wraparound.offset_y,
+        )
+        back_tex = sampled[:, :w_px, :].copy()
+        spine_tex = sampled[:, w_px : w_px + t_px, :].copy()
+        front_tex = sampled[:, w_px + t_px :, :].copy()
+        return CoverTextures(front=front_tex, spine=spine_tex, back=back_tex)
+
+    # CoverArtMode.SEPARATE
+    front_tex = None
+    spine_tex = None
+    back_tex = None
+
+    front_img = load_oriented_image(config.front_cover)
+    if front_img is not None:
+        front_tex = fit_and_sample_image(
+            img=front_img,
+            target_phys_w=trim_w_pt,
+            target_phys_h=trim_h_pt,
+            out_px_w=w_px,
+            out_px_h=h_px,
+            fit_mode=config.front_cover.fit_mode,
+            offset_x=config.front_cover.offset_x,
+            offset_y=config.front_cover.offset_y,
+        )
+
+    spine_img = load_oriented_image(config.spine_cover)
+    if spine_img is not None:
+        spine_tex = fit_and_sample_image(
+            img=spine_img,
+            target_phys_w=thickness_pt,
+            target_phys_h=trim_h_pt,
+            out_px_w=t_px,
+            out_px_h=h_px,
+            fit_mode=config.spine_cover.fit_mode,
+            offset_x=config.spine_cover.offset_x,
+            offset_y=config.spine_cover.offset_y,
+        )
+
+    back_img = load_oriented_image(config.back_cover)
+    if back_img is not None:
+        back_tex = fit_and_sample_image(
+            img=back_img,
+            target_phys_w=trim_w_pt,
+            target_phys_h=trim_h_pt,
+            out_px_w=w_px,
+            out_px_h=h_px,
+            fit_mode=config.back_cover.fit_mode,
+            offset_x=config.back_cover.offset_x,
+            offset_y=config.back_cover.offset_y,
+        )
+
+    return CoverTextures(front=front_tex, spine=spine_tex, back=back_tex)
 
 
 def extract_page_strips(
