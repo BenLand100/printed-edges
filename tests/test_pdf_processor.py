@@ -163,3 +163,45 @@ def test_no_bleed_inward_only_keeps_page_size(tmp_path: Path) -> None:
     # Further inside (beyond 8pt) and left spine should remain white
     assert arr[150, -20, :].min() > 240
     assert arr[150, 4, :].min() > 240
+
+
+def test_add_bleed_fractional_mm_trimbox_in_mediabox(tmp_path: Path) -> None:
+    """Fractional pt values (e.g. mm bleed with 0 inner bleed on verso) must not raise
+    'TrimBox not in MediaBox' due to PyMuPDF float32 MediaBox rounding."""
+    from printed_edges.geometry import to_pt
+    from printed_edges.models import Unit
+
+    pdf_in = tmp_path / "fractional.pdf"
+    pdf_out = tmp_path / "fractional_out.pdf"
+    _make_sample_pdf(pdf_in, pages=2, w=432.0, h=648.0)
+    wrap_img = tmp_path / "wrap.png"
+    _make_solid_image(wrap_img, (180, 90, 45))
+
+    bleed_3mm = to_pt(3.0, Unit.MM)
+    cfg = BookConfig(
+        pdf_path=str(pdf_in),
+        total_pages=2,
+        page_width_pt=432.0,
+        page_height_pt=648.0,
+        book_thickness_pt=18.0,
+        bleed=BleedConfig(
+            pdf_has_bleed=False,
+            add_bleed=True,
+            top_pt=bleed_3mm,
+            bottom_pt=bleed_3mm,
+            outer_pt=bleed_3mm,
+            inner_pt=0.0,
+            inward_depth_pt=to_pt(2.0, Unit.MM),
+        ),
+        artwork_mode=ArtworkMode.SINGLE_WRAPAROUND,
+        wraparound=EdgeImageConfig(path=str(wrap_img)),
+    )
+    textures = build_edge_textures(cfg, dpi=72)
+    export_pdf(cfg, textures, str(pdf_out))
+
+    with fitz.open(str(pdf_out)) as out_doc:
+        assert len(out_doc) == 2
+        for page in out_doc:
+            assert page.trimbox in page.mediabox
+            assert abs(page.trimbox.width - 432.0) < 0.01
+            assert abs(page.trimbox.height - 648.0) < 0.01

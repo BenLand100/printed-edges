@@ -328,11 +328,14 @@ def compose_single_page(
 
     out_page = out_doc.new_page(width=boxes.output_w_pt, height=boxes.output_h_pt)
 
-    # Set TrimBox and BleedBox metadata for print workflows
+    # Set TrimBox and BleedBox metadata for print workflows.
+    # Clamp to out_page.mediabox because PyMuPDF stores MediaBox in 32-bit
+    # float precision, which can round down slightly below float64 output dims.
     trim = boxes.trim_rect
-    if trim.width > 1.0 and trim.height > 1.0:
-        out_page.set_trimbox(fitz.Rect(trim.x0, trim.y0, trim.x1, trim.y1))
-    out_page.set_bleedbox(out_page.rect)
+    trim_rect = fitz.Rect(trim.x0, trim.y0, trim.x1, trim.y1) & out_page.mediabox
+    if not trim_rect.is_empty and trim_rect.width > 1.0 and trim_rect.height > 1.0:
+        out_page.set_trimbox(trim_rect)
+    out_page.set_bleedbox(out_page.mediabox)
 
     # Check if this page falls inside the user's paint page range
     page_num_1 = page_index_0 + 1
