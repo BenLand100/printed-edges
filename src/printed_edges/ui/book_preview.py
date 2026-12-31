@@ -21,8 +21,8 @@ from PySide6.QtGui import (
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
+    QCheckBox,
     QColorDialog,
-    QComboBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from printed_edges.sampler import CoverTextures, EdgeTextures
+from printed_edges.ui.widgets import NoWheelComboBox
 
 
 def _make_swatch_icon(color: Optional[QColor], size: int = 12) -> QIcon:
@@ -67,6 +68,7 @@ class _BookBlockCanvas(QWidget):
         super().__init__(parent)
         self.setMinimumSize(160, 160)
         self.setMouseTracking(False)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
 
         # Physical proportions (arbitrary consistent units, e.g. points)
@@ -86,6 +88,7 @@ class _BookBlockCanvas(QWidget):
         self._yaw: float = -48.0
         self._pitch: float = 24.0
         self._zoom: float = 1.0
+        self._show_wireframe: bool = True
         self._drag_start: Optional[QPointF] = None
 
     def set_book_data(
@@ -135,6 +138,10 @@ class _BookBlockCanvas(QWidget):
         self._yaw = yaw
         self._pitch = pitch
         self._zoom = zoom
+        self.update()
+
+    def set_show_wireframe(self, show: bool) -> None:
+        self._show_wireframe = bool(show)
         self.update()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
@@ -424,9 +431,10 @@ class _BookBlockCanvas(QWidget):
                 )
                 painter.restore()
 
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(outline_pen)
-            painter.drawPolygon(poly)
+            if self._show_wireframe:
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.setPen(outline_pen)
+                painter.drawPolygon(poly)
 
         if show_hint:
             painter.setPen(QColor(160, 168, 180))
@@ -466,6 +474,13 @@ class BookBlockPreviewWidget(QWidget):
         header.addWidget(title)
         header.addStretch()
 
+        self.wireframe_check = QCheckBox("Wireframe")
+        self.wireframe_check.setChecked(True)
+        self.wireframe_check.setToolTip(
+            "Show or hide edge outlines in the 3D preview and HD renders."
+        )
+        header.addWidget(self.wireframe_check)
+
         for label, yaw, pitch in [
             ("Isometric", -48.0, 24.0),
             ("Fore-edge", -90.0, 0.0),
@@ -481,13 +496,14 @@ class BookBlockPreviewWidget(QWidget):
 
         layout.addLayout(header)
         self.canvas = _BookBlockCanvas(self)
+        self.wireframe_check.toggled.connect(self.canvas.set_show_wireframe)
         layout.addWidget(self.canvas, stretch=1)
 
         # Bottom HD render export bar
         render_bar = QHBoxLayout()
         render_bar.addWidget(QLabel("Render:"))
 
-        self.bg_combo = QComboBox()
+        self.bg_combo = NoWheelComboBox()
         for label, color in self._BG_PRESETS:
             self.bg_combo.addItem(_make_swatch_icon(color), label, color)
         self.bg_combo.addItem(
@@ -496,7 +512,7 @@ class BookBlockPreviewWidget(QWidget):
         self.bg_combo.activated.connect(self._on_bg_activated)
         render_bar.addWidget(self.bg_combo)
 
-        self.res_combo = QComboBox()
+        self.res_combo = NoWheelComboBox()
         for label, size in [
             ("1920×1080", (1920, 1080)),
             ("2560×1440", (2560, 1440)),
@@ -534,6 +550,61 @@ class BookBlockPreviewWidget(QWidget):
         if data == "custom":
             return QColor(self._custom_bg_color)
         return data
+
+    def view_state(self) -> tuple[float, float, float, int, str, int, bool]:
+        """Return (yaw, pitch, zoom, bg_index, custom_bg_hex, res_index, show_wireframe)."""
+        return (
+            self.canvas._yaw,
+            self.canvas._pitch,
+            self.canvas._zoom,
+            self.bg_combo.currentIndex(),
+            self._custom_bg_color.name(),
+            self.res_combo.currentIndex(),
+            self.wireframe_check.isChecked(),
+        )
+
+    def apply_view_state(
+        self,
+        yaw: float,
+        pitch: float,
+        zoom: float,
+        bg_index: int,
+        custom_bg_hex: str,
+        res_index: int,
+        show_wireframe: bool = True,
+    ) -> None:
+        self.canvas.set_view(yaw, pitch, max(0.4, min(3.5, zoom)))
+        self.wireframe_check.blockSignals(True)
+        self.wireframe_check.setChecked(bool(show_wireframe))
+        self.wireframe_check.blockSignals(False)
+        self.canvas.set_show_wireframe(bool(show_wireframe))
+
+        color = QColor(custom_bg_hex)
+        if color.isValid():
+            self._custom_bg_color = color
+        custom_idx = self.bg_combo.findData("custom")
+        if custom_idx >= 0:
+            self.bg_combo.setItemIcon(
+                custom_idx, _make_swatch_icon(self._custom_bg_color)
+            )
+
+        clamped_bg = max(0, min(self.bg_combo.count() - 1, bg_index))
+        self.bg_combo.blockSignals(True)
+        self.bg_combo.setCurrentIndex(clamped_bg)
+        if custom_idx >= 0:
+            if clamped_bg == custom_idx:
+                self.bg_combo.setItemText(
+                    custom_idx, f"Custom ({self._custom_bg_color.name()})"
+                )
+            else:
+                self.bg_combo.setItemText(custom_idx, "Custom Color...")
+        self.bg_combo.blockSignals(False)
+        self._last_bg_index = clamped_bg
+
+        clamped_res = max(0, min(self.res_combo.count() - 1, res_index))
+        self.res_combo.blockSignals(True)
+        self.res_combo.setCurrentIndex(clamped_res)
+        self.res_combo.blockSignals(False)
 
     def _on_export_render(self) -> None:
         w, h = self.res_combo.currentData()

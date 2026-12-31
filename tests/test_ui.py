@@ -8,11 +8,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QColor, QWheelEvent
 from PySide6.QtWidgets import QApplication, QGroupBox, QSplitter
 
 from printed_edges.geometry import PT_PER_INCH
-from printed_edges.models import CoverArtMode
+from printed_edges.models import ColorOrigin, CoverArtMode, ThicknessMode
 from printed_edges.pdf_processor import PdfInfo
 from printed_edges.sampler import CoverTextures, EdgeTextures
 from printed_edges.ui.book_preview import BookBlockPreviewWidget
@@ -69,7 +70,75 @@ def test_section3_artwork_dynamically_resizes_vertically(qapp: QApplication) -> 
     panel.close()
 
 
-def test_section2_order_and_add_bleed_behavior(qapp: QApplication) -> None:
+def test_no_file_menu_and_project_buttons_placement(qapp: QApplication) -> None:
+    win = MainWindow()
+    win.show()
+    qapp.processEvents()
+
+    # No File menu
+    assert win.menuBar().actions() == []
+
+    # Open Project button at top above section 1; Save Project / Save Project As below section 4
+    root_layout = win.controls.widget().layout()
+    assert root_layout.itemAt(0).widget() is win.controls.open_project_btn
+    assert win.controls.save_project_btn.text() == "Save Project"
+    assert win.controls.save_project_as_btn.text() == "Save Project As..."
+    win.close()
+
+
+def test_mouse_wheel_does_not_change_inputs(qapp: QApplication) -> None:
+    win = MainWindow()
+    win.show()
+    qapp.processEvents()
+
+    def _send_wheel(widget) -> None:
+        ev = QWheelEvent(
+            QPointF(5, 5),
+            QPointF(5, 5),
+            QPoint(0, 0),
+            QPoint(0, 120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
+        )
+        QApplication.sendEvent(widget, ev)
+
+    panel = win.controls
+    for spin in (
+        panel.thickness_spin,
+        panel.inward_spin,
+        panel.bleed_top_spin,
+        panel.start_page_spin,
+        win.page_preview.page_spin,
+    ):
+        before = spin.value()
+        _send_wheel(spin)
+        assert spin.value() == before
+
+    for combo in (
+        panel.unit_combo,
+        panel.blend_combo,
+        panel.dpi_combo,
+        panel.wrap_ctrl.fit_combo,
+        win.book_preview.bg_combo,
+        win.book_preview.res_combo,
+    ):
+        before = combo.currentIndex()
+        _send_wheel(combo)
+        assert combo.currentIndex() == before
+
+    panel.wrap_ctrl.fit_combo.setCurrentIndex(1)  # enable offset slider
+    win.page_preview.set_total_pages(10)
+    for slider in (panel.wrap_ctrl.offset_slider, win.page_preview.page_slider):
+        before = slider.value()
+        _send_wheel(slider)
+        assert slider.value() == before
+
+    win.close()
+
+
+def test_section2_thickness_color_origin_and_margin_adjust(qapp: QApplication) -> None:
     panel = ControlsPanel()
     panel.show()
     qapp.processEvents()
@@ -78,16 +147,14 @@ def test_section2_order_and_add_bleed_behavior(qapp: QApplication) -> None:
     caliper_row, _ = form.getWidgetPosition(panel.caliper_label)
     inward_row, _ = form.getWidgetPosition(panel.inward_spin)
     blend_row, _ = form.getWidgetPosition(panel.blend_combo)
-    has_bleed_row, _ = form.getWidgetPosition(panel.has_bleed_check)
-    add_bleed_row, _ = form.getWidgetPosition(panel.add_bleed_check)
     top_bleed_row, _ = form.getWidgetPosition(panel.bleed_top_spin)
+    adjust_row, _ = form.getWidgetPosition(panel.adjust_margins_check)
+    margin_top_row, _ = form.getWidgetPosition(panel.margin_top_spin)
 
-    assert caliper_row < inward_row < blend_row < has_bleed_row < add_bleed_row < top_bleed_row
+    assert caliper_row < inward_row < blend_row < top_bleed_row < adjust_row < margin_top_row
 
-    # Default: pdf_has_bleed is checked -> add_bleed hidden, bleed spins enabled
-    assert panel.has_bleed_check.isChecked()
-    assert panel.add_bleed_check.isChecked()
-    assert not panel.add_bleed_check.isVisible()
+    # Default: bleed spins always enabled, adjust_margins unchecked & margin spins hidden
+    assert not panel.adjust_margins_check.isChecked()
     for spin in (
         panel.bleed_top_spin,
         panel.bleed_bottom_spin,
@@ -95,36 +162,66 @@ def test_section2_order_and_add_bleed_behavior(qapp: QApplication) -> None:
         panel.bleed_inner_spin,
     ):
         assert spin.isEnabled()
+        assert spin.isVisible()
+    for spin in (
+        panel.margin_top_spin,
+        panel.margin_bottom_spin,
+        panel.margin_outer_spin,
+        panel.margin_inner_spin,
+    ):
+        assert not spin.isVisible()
+        assert spin.value() == pytest.approx(0.0)
 
-    # Uncheck pdf_has_bleed -> add_bleed visible (default checked), bleed spins enabled
-    panel.has_bleed_check.setChecked(False)
+    # Default color origin is CUT; toggling to EDGE updates config
+    assert panel.color_from_cut_radio.isChecked()
+    assert panel.build_config().bleed.color_origin is ColorOrigin.CUT
+    panel.color_from_edge_radio.setChecked(True)
     qapp.processEvents()
-    assert panel.add_bleed_check.isVisible()
-    assert panel.add_bleed_check.isChecked()
-    assert panel.bleed_top_spin.isEnabled()
-    cfg = panel.build_config()
-    assert not cfg.bleed.pdf_has_bleed
-    assert cfg.bleed.add_bleed
+    assert panel.build_config().bleed.color_origin is ColorOrigin.EDGE
 
-    # Uncheck add_bleed -> bleed spins disabled
-    panel.add_bleed_check.setChecked(False)
+    # Checking adjust_margins shows margin spins
+    panel.adjust_margins_check.setChecked(True)
     qapp.processEvents()
     for spin in (
-        panel.bleed_top_spin,
-        panel.bleed_bottom_spin,
-        panel.bleed_outer_spin,
-        panel.bleed_inner_spin,
+        panel.margin_top_spin,
+        panel.margin_bottom_spin,
+        panel.margin_outer_spin,
+        panel.margin_inner_spin,
     ):
-        assert not spin.isEnabled()
-    cfg = panel.build_config()
-    assert not cfg.bleed.pdf_has_bleed
-    assert not cfg.bleed.add_bleed
+        assert spin.isVisible()
+        assert spin.isEnabled()
+    assert panel.build_config().bleed.adjust_margins is True
 
-    # Re-check pdf_has_bleed -> add_bleed hidden, bleed spins re-enabled
-    panel.has_bleed_check.setChecked(True)
+    # Thickness Total <-> Sheet inference with a loaded PDF (200 pages = 100 sheets)
+    info = PdfInfo(
+        path="/tmp/book.pdf",
+        total_pages=200,
+        page_width_pt=6.0 * PT_PER_INCH,
+        page_height_pt=9.0 * PT_PER_INCH,
+    )
+    panel.set_pdf_info(info)
+    panel.thickness_spin.setValue(0.500)  # 0.5 in / 100 sheets = 0.005 in/sheet
     qapp.processEvents()
-    assert not panel.add_bleed_check.isVisible()
-    assert panel.bleed_top_spin.isEnabled()
+    assert panel.thickness_total_radio.isChecked()
+    assert panel.build_config().thickness_mode is ThicknessMode.TOTAL
+
+    panel.thickness_sheet_radio.setChecked(True)
+    qapp.processEvents()
+    assert panel.thickness_spin.value() == pytest.approx(0.005, abs=1e-4)
+    assert "0.500 in" in panel.caliper_label.text()
+    assert panel.build_config().thickness_mode is ThicknessMode.SHEET
+    assert panel.build_config().book_thickness_pt == pytest.approx(0.5 * PT_PER_INCH, rel=1e-3)
+
+    # Changing sheet thickness updates inferred total thickness
+    panel.thickness_spin.setValue(0.008)
+    qapp.processEvents()
+    assert "0.800 in" in panel.caliper_label.text()
+    assert panel.build_config().book_thickness_pt == pytest.approx(0.8 * PT_PER_INCH, rel=1e-3)
+
+    # Switching back to Total carries over the 0.8 in total
+    panel.thickness_total_radio.setChecked(True)
+    qapp.processEvents()
+    assert panel.thickness_spin.value() == pytest.approx(0.800, abs=1e-3)
     panel.close()
 
 
@@ -145,21 +242,24 @@ def test_export_total_pdf_size_label(qapp: QApplication) -> None:
     panel.set_pdf_info(info)
     qapp.processEvents()
 
-    # PDF already includes bleed (default 0.125 in top/bot/outer) -> size unchanged, cut inset
+    # Margins unadjusted (default bleed 0.125 in top/bot/outer) -> PDF size unchanged, cut inset
     assert panel.pdf_size_label.text() == "Total PDF Size: 6.000 × 9.000 → 6.000 × 9.000 in"
     assert panel.cut_size_label.text() == "After Cut Size: 5.875 × 8.750 in"
 
-    # Uncheck pdf_has_bleed (add_bleed is checked by default, 0.125 in top/bot/outer)
-    panel.has_bleed_check.setChecked(False)
+    # Enable Adjust PDF margin and expand by 0.125 in top/bot/outer
+    panel.adjust_margins_check.setChecked(True)
+    panel.margin_top_spin.setValue(0.125)
+    panel.margin_bottom_spin.setValue(0.125)
+    panel.margin_outer_spin.setValue(0.125)
     qapp.processEvents()
     assert panel.pdf_size_label.text() == "Total PDF Size: 6.000 × 9.000 → 6.125 × 9.250 in"
     assert panel.cut_size_label.text() == "After Cut Size: 6.000 × 9.000 in"
 
-    # Uncheck add_bleed -> size unchanged and cut is PDF edge
-    panel.add_bleed_check.setChecked(False)
+    # Uncheck Adjust PDF margin -> PDF size returns to 6.000 x 9.000
+    panel.adjust_margins_check.setChecked(False)
     qapp.processEvents()
     assert panel.pdf_size_label.text() == "Total PDF Size: 6.000 × 9.000 → 6.000 × 9.000 in"
-    assert panel.cut_size_label.text() == "After Cut Size: 6.000 × 9.000 in"
+    assert panel.cut_size_label.text() == "After Cut Size: 5.875 × 8.750 in"
 
     # Switch to mm
     panel.unit_combo.setCurrentIndex(1)
@@ -281,4 +381,78 @@ def test_hd_render_backgrounds_and_cover_art(qapp: QApplication) -> None:
     for y in range(0, 450, 10):
         assert img_fit.pixelColor(0, y).alpha() == 0
         assert img_fit.pixelColor(799, y).alpha() == 0
+
+    # Wireframe toggle hides outlines in both display and HD export
+    widget.canvas.set_view(yaw=0.0, pitch=0.0, zoom=1.0)
+    white_cover = np.full((64, 48, 3), (255, 255, 255), dtype=np.uint8)
+    white_covers = CoverTextures(front=white_cover)
+    assert widget.wireframe_check.isChecked()
+    img_with_wire = widget.render_hd_image(
+        width=400,
+        height=400,
+        background=QColor("#ffffff"),
+        trim_w_pt=432.0,
+        trim_h_pt=648.0,
+        thickness_pt=72.0,
+        textures=EdgeTextures(),
+        cover_textures=white_covers,
+    )
+    widget.wireframe_check.setChecked(False)
+    img_no_wire = widget.render_hd_image(
+        width=400,
+        height=400,
+        background=QColor("#ffffff"),
+        trim_w_pt=432.0,
+        trim_h_pt=648.0,
+        thickness_pt=72.0,
+        textures=EdgeTextures(),
+        cover_textures=white_covers,
+    )
+    # With white cover on white background: wireframe draws dark pixels, hidden wireframe is all white
+    def _min_channel(qimg):
+        return min(
+            qimg.pixelColor(x, y).red()
+            for x in range(0, qimg.width(), 4)
+            for y in range(0, qimg.height(), 4)
+        )
+
+    assert _min_channel(img_with_wire) < 180
+    assert _min_channel(img_no_wire) == 255
     widget.close()
+
+
+def test_pdf_preview_still_updates_when_cover_artwork_fails(
+    qapp: QApplication, tmp_path
+) -> None:
+    import time
+    import pymupdf as fitz
+    from printed_edges.models import EdgeImageConfig
+
+    pdf_path = tmp_path / "doc.pdf"
+    doc = fitz.open()
+    doc.new_page(width=432.0, height=648.0)
+    doc.save(str(pdf_path))
+    doc.close()
+
+    win = MainWindow()
+    win._load_pdf(str(pdf_path))
+    # Point cover art at a missing file so build_cover_textures raises
+    win.controls.cover_wrap_radio.setChecked(True)
+    win.controls.cover_wrap_ctrl.set_config(
+        EdgeImageConfig(path=str(tmp_path / "missing_cover.png"))
+    )
+
+    calls: list[int] = []
+    orig = win._refresh_page_preview
+    win._refresh_page_preview = lambda idx: (calls.append(idx), orig(idx))
+
+    win.controls.bleed_top_spin.setValue(0.25)
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 0.15:
+        qapp.processEvents()
+        time.sleep(0.01)
+
+    assert len(calls) >= 1
+    assert win.book_preview.canvas.focusPolicy() == Qt.FocusPolicy.ClickFocus
+    assert win.page_preview.canvas.focusPolicy() == Qt.FocusPolicy.ClickFocus
+    win.close()

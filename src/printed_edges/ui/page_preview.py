@@ -12,13 +12,12 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
-    QSlider,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from printed_edges.geometry import PageBoxes
+from printed_edges.ui.widgets import NoWheelSlider, NoWheelSpinBox
 
 
 class _PageCanvas(QWidget):
@@ -27,6 +26,7 @@ class _PageCanvas(QWidget):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setMinimumSize(160, 160)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self._image: Optional[QImage] = None
         self._boxes: Optional[PageBoxes] = None
         self._show_cut: bool = True
@@ -172,7 +172,7 @@ class PagePreviewWidget(QWidget):
         self.prev_btn.clicked.connect(self._prev_page)
         nav.addWidget(self.prev_btn)
 
-        self.page_spin = QSpinBox()
+        self.page_spin = NoWheelSpinBox()
         self.page_spin.setMinimum(1)
         self.page_spin.setMaximum(1)
         self.page_spin.setPrefix("Page ")
@@ -182,7 +182,7 @@ class PagePreviewWidget(QWidget):
         self.total_label = QLabel("/ 0")
         nav.addWidget(self.total_label)
 
-        self.page_slider = QSlider(Qt.Orientation.Horizontal)
+        self.page_slider = NoWheelSlider(Qt.Orientation.Horizontal)
         self.page_slider.setMinimum(1)
         self.page_slider.setMaximum(1)
         self.page_slider.valueChanged.connect(self._on_slider_changed)
@@ -223,6 +223,29 @@ class PagePreviewWidget(QWidget):
 
     def current_page_index(self) -> int:
         return max(0, self.page_spin.value() - 1)
+
+    def set_current_page_index(self, page_index_0: int) -> None:
+        if self._total_pages <= 0:
+            return
+        page_1 = max(1, min(self._total_pages, page_index_0 + 1))
+        self.page_spin.blockSignals(True)
+        self.page_slider.blockSignals(True)
+        self.page_spin.setValue(page_1)
+        self.page_slider.setValue(page_1)
+        self.page_spin.blockSignals(False)
+        self.page_slider.blockSignals(False)
+
+    def guides_state(self) -> tuple[bool, bool]:
+        return (self.cut_check.isChecked(), self.inward_check.isChecked())
+
+    def set_guides_state(self, show_cut: bool, show_inward: bool) -> None:
+        self.cut_check.blockSignals(True)
+        self.inward_check.blockSignals(True)
+        self.cut_check.setChecked(show_cut)
+        self.inward_check.setChecked(show_inward)
+        self.cut_check.blockSignals(False)
+        self.inward_check.blockSignals(False)
+        self.canvas.set_guides(show_cut, show_inward)
 
     def set_rendered_page(
         self,
