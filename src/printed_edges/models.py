@@ -55,6 +55,16 @@ class BlendMode(Enum):
         }[self]
 
 
+class ColorOrigin(Enum):
+    CUT = "cut"
+    EDGE = "edge"
+
+
+class ThicknessMode(Enum):
+    TOTAL = "total"
+    SHEET = "sheet"
+
+
 @dataclass
 class EdgeImageConfig:
     path: Optional[str] = None
@@ -68,13 +78,17 @@ class EdgeImageConfig:
 
 @dataclass
 class BleedConfig:
-    pdf_has_bleed: bool = True
-    add_bleed: bool = True
     top_pt: float = 9.0  # 0.125 in
     bottom_pt: float = 9.0  # 0.125 in
     outer_pt: float = 9.0  # 0.125 in
     inner_pt: float = 0.0  # 0 in at spine by default
-    inward_depth_pt: float = 4.252  # ~1.5 mm inside nominal cut
+    inward_depth_pt: float = 4.252  # ~1.5 mm color distance
+    color_origin: ColorOrigin = ColorOrigin.CUT
+    adjust_margins: bool = False
+    margin_top_pt: float = 0.0
+    margin_bottom_pt: float = 0.0
+    margin_outer_pt: float = 0.0
+    margin_inner_pt: float = 0.0
 
 
 @dataclass
@@ -84,6 +98,8 @@ class BookConfig:
     page_width_pt: float = 441.0  # 6.125 in default (6x9 with 0.125 bleed)
     page_height_pt: float = 666.0  # 9.25 in default
     book_thickness_pt: float = 36.0  # 0.5 in default
+    thickness_mode: ThicknessMode = ThicknessMode.TOTAL
+    sheet_thickness_pt: float = 0.288  # ~0.004 in (~101.6 um) default
     unit: Unit = Unit.INCHES
     bleed: BleedConfig = field(default_factory=BleedConfig)
     artwork_mode: ArtworkMode = ArtworkMode.SINGLE_WRAPAROUND

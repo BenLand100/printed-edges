@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from printed_edges.models import BleedConfig, BookConfig, Unit
+from printed_edges.models import BleedConfig, BookConfig, ColorOrigin, Unit
 
 PT_PER_INCH: float = 72.0
 PT_PER_MM: float = 72.0 / 25.4
@@ -101,12 +101,14 @@ class PageBoxes:
 def compute_trim_size_pt(config: BookConfig) -> tuple[float, float]:
     """Return nominal trimmed (width_pt, height_pt) of the finished book."""
     b = config.bleed
-    if b.pdf_has_bleed:
-        trim_w = max(1.0, config.page_width_pt - b.outer_pt - b.inner_pt)
-        trim_h = max(1.0, config.page_height_pt - b.top_pt - b.bottom_pt)
+    if b.adjust_margins:
+        out_w = max(1.0, config.page_width_pt + b.margin_outer_pt + b.margin_inner_pt)
+        out_h = max(1.0, config.page_height_pt + b.margin_top_pt + b.margin_bottom_pt)
     else:
-        trim_w = max(1.0, config.page_width_pt)
-        trim_h = max(1.0, config.page_height_pt)
+        out_w = max(1.0, config.page_width_pt)
+        out_h = max(1.0, config.page_height_pt)
+    trim_w = max(1.0, out_w - b.outer_pt - b.inner_pt)
+    trim_h = max(1.0, out_h - b.top_pt - b.bottom_pt)
     return trim_w, trim_h
 
 
@@ -120,42 +122,27 @@ def compute_page_boxes(
 
     Coordinate system follows PyMuPDF: (0, 0) is top-left, +x right, +y down.
     """
-    if bleed.pdf_has_bleed:
-        output_w = input_w_pt
-        output_h = input_h_pt
-        offset_x = 0.0
-        offset_y = 0.0
-        if fore_edge_side == "right":
-            trim_x0 = bleed.inner_pt
-            trim_x1 = output_w - bleed.outer_pt
-        else:
-            trim_x0 = bleed.outer_pt
-            trim_x1 = output_w - bleed.inner_pt
-        trim_y0 = bleed.top_pt
-        trim_y1 = output_h - bleed.bottom_pt
-    elif bleed.add_bleed:
-        output_w = input_w_pt + bleed.outer_pt + bleed.inner_pt
-        output_h = input_h_pt + bleed.top_pt + bleed.bottom_pt
-        if fore_edge_side == "right":
-            offset_x = bleed.inner_pt
-            trim_x0 = bleed.inner_pt
-            trim_x1 = bleed.inner_pt + input_w_pt
-        else:
-            offset_x = bleed.outer_pt
-            trim_x0 = bleed.outer_pt
-            trim_x1 = bleed.outer_pt + input_w_pt
-        offset_y = bleed.top_pt
-        trim_y0 = bleed.top_pt
-        trim_y1 = bleed.top_pt + input_h_pt
+    if bleed.adjust_margins:
+        m_top = bleed.margin_top_pt
+        m_bottom = bleed.margin_bottom_pt
+        m_outer = bleed.margin_outer_pt
+        m_inner = bleed.margin_inner_pt
     else:
-        output_w = input_w_pt
-        output_h = input_h_pt
-        offset_x = 0.0
-        offset_y = 0.0
-        trim_x0 = 0.0
-        trim_x1 = output_w
-        trim_y0 = 0.0
-        trim_y1 = output_h
+        m_top = m_bottom = m_outer = m_inner = 0.0
+
+    output_w = max(1.0, input_w_pt + m_outer + m_inner)
+    output_h = max(1.0, input_h_pt + m_top + m_bottom)
+    offset_x = m_inner if fore_edge_side == "right" else m_outer
+    offset_y = m_top
+
+    if fore_edge_side == "right":
+        trim_x0 = bleed.inner_pt
+        trim_x1 = output_w - bleed.outer_pt
+    else:
+        trim_x0 = bleed.outer_pt
+        trim_x1 = output_w - bleed.inner_pt
+    trim_y0 = bleed.top_pt
+    trim_y1 = output_h - bleed.bottom_pt
 
     # Guard against degenerate trim boxes
     trim_x0 = max(0.0, min(output_w, trim_x0))
@@ -165,15 +152,30 @@ def compute_page_boxes(
     trim_rect = RectPt(trim_x0, trim_y0, trim_x1, trim_y1)
 
     d_in = max(0.0, bleed.inward_depth_pt)
-    iy_top = min(output_h, trim_y0 + d_in)
-    iy_bot = max(0.0, trim_y1 - d_in)
-    if iy_top > iy_bot:
-        mid_y = 0.5 * (trim_y0 + trim_y1)
-        iy_top = mid_y
-        iy_bot = mid_y
+    if bleed.color_origin is ColorOrigin.EDGE:
+        iy_top = min(output_h, d_in)
+        iy_bot = max(0.0, output_h - d_in)
+        if iy_top > iy_bot:
+            mid_y = 0.5 * output_h
+            iy_top = mid_y
+            iy_bot = mid_y
+        if fore_edge_side == "right":
+            ix_outer = max(0.0, output_w - d_in)
+        else:
+            ix_outer = min(output_w, d_in)
+    else:
+        iy_top = min(output_h, trim_y0 + d_in)
+        iy_bot = max(0.0, trim_y1 - d_in)
+        if iy_top > iy_bot:
+            mid_y = 0.5 * (trim_y0 + trim_y1)
+            iy_top = mid_y
+            iy_bot = mid_y
+        if fore_edge_side == "right":
+            ix_outer = max(0.0, trim_x1 - d_in)
+        else:
+            ix_outer = min(output_w, trim_x0 + d_in)
 
     if fore_edge_side == "right":
-        ix_outer = max(0.0, trim_x1 - d_in)
         inward_rect = RectPt(trim_x0, iy_top, ix_outer, iy_bot)
         top_poly = (
             (0.0, 0.0),
@@ -194,7 +196,6 @@ def compute_page_boxes(
             (0.0, output_h),
         )
     else:
-        ix_outer = min(output_w, trim_x0 + d_in)
         inward_rect = RectPt(ix_outer, iy_top, trim_x1, iy_bot)
         top_poly = (
             (0.0, 0.0),

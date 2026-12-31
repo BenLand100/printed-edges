@@ -13,7 +13,7 @@ from printed_edges.geometry import (
     sheet_count,
     to_pt,
 )
-from printed_edges.models import BleedConfig, Unit
+from printed_edges.models import BleedConfig, ColorOrigin, Unit
 
 
 def test_unit_conversions() -> None:
@@ -50,12 +50,13 @@ def test_recto_verso_mapping() -> None:
 
 def test_page_boxes_existing_bleed() -> None:
     bleed = BleedConfig(
-        pdf_has_bleed=True,
         top_pt=9.0,
         bottom_pt=9.0,
         outer_pt=9.0,
         inner_pt=0.0,
         inward_depth_pt=4.0,
+        color_origin=ColorOrigin.CUT,
+        adjust_margins=False,
     )
     w, h = 6.125 * PT_PER_INCH, 9.25 * PT_PER_INCH
 
@@ -74,14 +75,19 @@ def test_page_boxes_existing_bleed() -> None:
     assert verso.inward_rect.x0 == pytest.approx(13.0)
 
 
-def test_page_boxes_add_bleed() -> None:
+def test_page_boxes_adjust_margins_expand_and_crop() -> None:
     bleed = BleedConfig(
-        pdf_has_bleed=False,
         top_pt=9.0,
         bottom_pt=9.0,
         outer_pt=9.0,
         inner_pt=0.0,
         inward_depth_pt=5.0,
+        color_origin=ColorOrigin.CUT,
+        adjust_margins=True,
+        margin_top_pt=9.0,
+        margin_bottom_pt=9.0,
+        margin_outer_pt=9.0,
+        margin_inner_pt=0.0,
     )
     trim_w, trim_h = 6.0 * PT_PER_INCH, 9.0 * PT_PER_INCH
 
@@ -98,37 +104,48 @@ def test_page_boxes_add_bleed() -> None:
     assert verso.trim_rect.x0 == pytest.approx(9.0)
     assert verso.trim_rect.x1 == pytest.approx(9.0 + trim_w)
 
+    # Negative margin crops the output PDF
+    crop_bleed = BleedConfig(
+        top_pt=0.0,
+        bottom_pt=0.0,
+        outer_pt=0.0,
+        inner_pt=0.0,
+        inward_depth_pt=5.0,
+        adjust_margins=True,
+        margin_top_pt=-6.0,
+        margin_bottom_pt=-6.0,
+        margin_outer_pt=-10.0,
+        margin_inner_pt=0.0,
+    )
+    cropped = compute_page_boxes(trim_w, trim_h, crop_bleed, "right")
+    assert cropped.output_w_pt == pytest.approx(trim_w - 10.0)
+    assert cropped.output_h_pt == pytest.approx(trim_h - 12.0)
+    assert cropped.content_offset_y == pytest.approx(-6.0)
 
-def test_page_boxes_no_bleed_inward_only() -> None:
-    bleed = BleedConfig(
-        pdf_has_bleed=False,
-        add_bleed=False,
+
+def test_page_boxes_color_from_edge_vs_cut() -> None:
+    w, h = 6.0 * PT_PER_INCH, 9.0 * PT_PER_INCH
+    bleed_edge = BleedConfig(
         top_pt=9.0,
         bottom_pt=9.0,
         outer_pt=9.0,
-        inner_pt=4.0,
+        inner_pt=0.0,
         inward_depth_pt=5.0,
+        color_origin=ColorOrigin.EDGE,
+        adjust_margins=False,
     )
-    w, h = 6.0 * PT_PER_INCH, 9.0 * PT_PER_INCH
 
-    recto = compute_page_boxes(w, h, bleed, "right")
+    recto = compute_page_boxes(w, h, bleed_edge, "right")
     assert recto.output_w_pt == pytest.approx(w)
     assert recto.output_h_pt == pytest.approx(h)
-    assert recto.content_offset_x == pytest.approx(0.0)
-    assert recto.content_offset_y == pytest.approx(0.0)
-    assert recto.trim_rect.x0 == pytest.approx(0.0)
-    assert recto.trim_rect.y0 == pytest.approx(0.0)
-    assert recto.trim_rect.x1 == pytest.approx(w)
-    assert recto.trim_rect.y1 == pytest.approx(h)
-    assert recto.inward_rect.x0 == pytest.approx(0.0)
+    # Trim rect still reflects bleed/cut inset
+    assert recto.trim_rect.x1 == pytest.approx(w - 9.0)
+    assert recto.trim_rect.y0 == pytest.approx(9.0)
+    # Color distance is measured from the PDF edge (5pt), not from trim (9+5=14pt)
     assert recto.inward_rect.x1 == pytest.approx(w - 5.0)
     assert recto.inward_rect.y0 == pytest.approx(5.0)
     assert recto.inward_rect.y1 == pytest.approx(h - 5.0)
 
-    verso = compute_page_boxes(w, h, bleed, "left")
-    assert verso.output_w_pt == pytest.approx(w)
-    assert verso.output_h_pt == pytest.approx(h)
-    assert verso.trim_rect.x0 == pytest.approx(0.0)
-    assert verso.trim_rect.x1 == pytest.approx(w)
+    verso = compute_page_boxes(w, h, bleed_edge, "left")
     assert verso.inward_rect.x0 == pytest.approx(5.0)
-    assert verso.inward_rect.x1 == pytest.approx(w)
+    assert verso.inward_rect.y0 == pytest.approx(5.0)
