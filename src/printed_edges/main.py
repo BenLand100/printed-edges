@@ -48,6 +48,12 @@ def main() -> int:
 
     window = MainWindow()
     window.show()
+
+    if len(sys.argv) > 1:
+        arg_path = Path(sys.argv[1])
+        if arg_path.is_file() and arg_path.suffix.lower() == ".peproj":
+            window.load_project_file(str(arg_path))
+
     return app.exec()
 
 
